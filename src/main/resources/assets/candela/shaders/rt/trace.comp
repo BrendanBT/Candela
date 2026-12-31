@@ -1,0 +1,458 @@
+#version 460
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#include <candela:lighting.glsl>
+#include <candela:sparks.glsl>
+#include <candela:ray_frame.glsl>
+#include <candela:rays.glsl>
+#include <candela:light_volume.glsl>
+#include <candela:bounce.glsl>
+#include <candela:material.glsl>
+#include <candela:surface.glsl>
+#include <candela:waves.glsl>
+#include <candela:tone.glsl>
+#include <candela:far_field.glsl>
+
+uniform sampler2D SurfaceSampler;
+uniform sampler2D AlbedoSampler;
+uniform sampler2D WaterDepthSampler;
+uniform sampler2D WaterSampler;
+
+layout(set = 0, binding = 6, rgba16f) writeonly uniform image2D LightOut;       // rgb: light arriving, a: how open the surface is
+layout(set = 0, binding = 7, rgba16f) writeonly uniform image2D ShadowOut;      // x: share of the sun, y: distance to what blocks it
+layout(set = 0, binding = 8, rgba16f) writeonly uniform image2D GuideOut;       // xyz: normal, w: distance, 0 = sky
+layout(set = 0, binding = 9, rgba16f) writeonly uniform image2D MirrorOut;      // rgb: reflection, a: 1 where a ray hit something
+
+const float SUN_SIZE = 0.012;   // a little larger than the real sun, which is hard to see at this scale
+const float GLOW = 1.5;
+const float PT_SUN = 2.85;
+const float PT_EMISSION = 1.6;
+
+vec3 any_direction(vec2 u) {
+    float y = u.x * 2.0 - 1.0;
+    float a = 2.0 * PI * u.y;
+    return vec3(cos(a) * sqrt(1.0 - y * y), y, sin(a) * sqrt(1.0 - y * y));
+}
+
+float brightness(vec3 color) {
+    return dot(color, vec3(0.3, 0.55, 0.15));
+}
+
+vec3 sun_at(vec3 position, vec3 normal) {
+    float facing = dot(normal, LightDirDensity.xyz);
+    if (facing <= 0.0 || brightness(LightColorPhase.rgb) < 0.002 || HeightParams.w < 0.5) {
+        return vec3(0.0);
+    }
+    if (blocked(position, LightDirDensity.xyz, 256.0) >= 0.0) {
+        return vec3(0.0);
+    }
+    return LightColorPhase.rgb * facing * far_sun(position, RayMore.w);
+}
+
+vec3 sun_at_linear(vec3 position, vec3 normal) {
+    float facing = dot(normal, LightDirDensity.xyz);
+    if (facing <= 0.0 || brightness(LightColorPhase.rgb) < 0.002 || HeightParams.w < 0.5) {
+        return vec3(0.0);
+    }
+    if (blocked(position, LightDirDensity.xyz, 256.0) >= 0.0) {
+        return vec3(0.0);
+    }
+    return to_linear(LightColorPhase.rgb) * facing * PT_SUN * far_sun(position, RayMore.w);
+}
+
+// World-space directional skybox evaluator so RT, PT and reflections see horizon, zenith, sunrise/sunset and sun halo.
+float sky_open(vec3 dir) {
+    // Deep underground only steep rays reach the sky. A blend, so nothing jumps as the camera changes height.
+    float open = max(smoothstep(0.0, 0.3, MaterialParams.w), smoothstep(32.0, 64.0, HeightParams.x));
+    return mix(smoothstep(0.18, 0.55, dir.y), smoothstep(-0.06, 0.05, dir.y), open);
+}
+
+vec3 sky_box_linear(vec3 dir, bool withSunDisc) {
+    if (abs(HeightParams.w) < 0.5) {
+        return to_linear(AmbientColor.rgb) * 0.50 + vec3(0.015);
+    }
+    if (HeightParams.w < -0.5) {
+        return to_linear(SkyColor.rgb) * (0.55 + 0.45 * abs(dir.y))
+            + vec3(0.55, 0.38, 0.85) * SkyColor.w * smoothstep(-0.1, 0.6, dir.y);
+    }
+    #ifdef CANDELA_SKY
+    vec3 dome = sky_radiance(dir);
+    #else
+    vec3 horizon = to_linear(AmbientColor.rgb) * 0.65;
+    vec3 zenith = to_linear(SkyColor.rgb) * 0.82;
+    vec3 dome = mix(horizon, zenith, smoothstep(0.0, 0.52, max(dir.y, 0.0)));
+    if (abs(Sunrise.w) > 0.001) {
+        float azimuth = max(dir.x * sign(Sunrise.w), 0.0);
+        float band = pow(azimuth, 1.6) * (1.0 - smoothstep(0.0, 0.68, max(dir.y, 0.0))) * abs(Sunrise.w);
+        dome = mix(dome, to_linear(Sunrise.rgb) * 1.35, clamp(band * 1.25, 0.0, 0.92));
+    }
+    #endif
+    float cosSun = max(dot(dir, LightDirDensity.xyz), 0.0);
+    vec3 sunLin = to_linear(LightColorPhase.rgb);
+    dome += sunLin * (0.28 * pow(cosSun, 6.0) + 0.10 * pow(cosSun, 2.0));
+    if (withSunDisc) {
+        dome += sunLin * smoothstep(0.9985, 0.9996, cosSun) * 6.0;
+    }
+    vec3 nightFloor = vec3(0.012, 0.018, 0.034) * clamp(SkyColor.w, 0.25, 1.6);
+    // The sky only passes sunlight on: less of it under cloud.
+    if (!withSunDisc) dome *= mix(1.0, mix(0.6, 1.0, smoothstep(0.45, 0.95, CloudShadePlace.w)), CloudShadeLight.x);
+    return max(dome, nightFloor) * sky_open(dir);
+}
+
+vec3 sky_box_srgb(vec3 dir, bool withSunDisc) {
+    return to_srgb(sky_box_linear(dir, withSunDisc));
+}
+
+vec3 bounce_albedo_linear(vec3 srgb) {
+    float luma = dot(srgb, vec3(0.2126, 0.7152, 0.0722));
+    vec3 tinted = clamp(mix(vec3(luma), srgb, AirParams.z * 1.45), 0.0, 1.0);
+    vec3 lin = to_linear(tinted);
+    float peak = max(lin.r, max(lin.g, lin.b));
+    float chroma = peak - min(lin.r, min(lin.g, lin.b));
+    float lift = 1.0 + (0.65 * chroma / max(peak, 1e-3)) * min(AirParams.z, 1.5);
+    return min(lin * lift, vec3(0.88));
+}
+
+// The colour of a surface apart from how bright it is, around zero. Nearly grey, dark and glowing blocks count as
+// grey, so a white room stays neutral. rt_bounce leaves what its first hit had in first_tint.
+vec3 first_tint;
+vec3 surface_tint(Hit hit) {
+    vec3 c = hit.albedo;
+    float peak = max(c.r, max(c.g, c.b));
+    float colourful = (peak - min(c.r, min(c.g, c.b))) / max(peak, 1e-3);
+    float weight = hit.glow > 0.0 ? 0.0 : smoothstep(0.12, 0.4, colourful) * smoothstep(0.05, 0.35, peak);
+    return (c - dot(c, vec3(1.0 / 3.0))) / max(peak, 1e-3) * weight;
+}
+
+// Unified multi-bounce RT GI and PT Torches & Candles path.
+vec3 rt_bounce(vec3 origin, vec3 dir, float daylight, bool giEnabled, bool multiLamp, int bounces, out float t) {
+    vec3 total = vec3(0.0);
+    vec3 carried = vec3(1.0);
+    t = -1.0;
+    first_tint = vec3(0.0);
+    for (int i = 0; i < bounces; i++) {
+        Hit hit = trace(origin, dir, (i > 0 && !multiLamp) ? 24.0 : 64.0);
+        if (i == 0) {
+            t = hit.t;
+        }
+        if (hit.t < 0.0) {
+            if (giEnabled) {
+                vec3 sky = min(sky_box_linear(dir, false), vec3(1.4));
+                if (i == 0) {
+                    float skyMean = dot(sky, vec3(0.333333));
+                    vec3 skyTint = max(sky - skyMean * 0.88, vec3(0.0));
+                    total += skyTint * 0.24 + sky * (1.0 - daylight) * 0.25;
+                } else {
+                    total += carried * sky * 0.60;
+                }
+            }
+            break;
+        }
+        if (hit.glow > 0.0 && (multiLamp || RayLevels.w <= 0.0 || i > 0)) {
+            float emitWeight = (i == 0 && LampGrid.w > 0.5) ? 0.35 : 0.85;
+            total += carried * to_linear(hit.albedo) * (hit.glow * GLOW * emitWeight);
+        }
+        carried *= bounce_albedo_linear(hit.albedo);
+        if (i == 0) {
+            first_tint = surface_tint(hit);
+        }
+        origin += dir * hit.t + hit.normal * 0.012;
+        vec3 light = vec3(0.0);
+        if (giEnabled) {
+            light += sun_at_linear(origin, hit.normal) * 0.54;
+            if (VolumeCamera.w > 0.0) {
+                light += to_linear(bounce_light(origin, hit.normal, daylight));
+            }
+        }
+        if ((LampGrid.w > 0.5 || HeldLight.w > 0.0) && (multiLamp || i == 0)) {
+            light += max(lamp_light(origin, hit.normal, false, vec2(random(), random()), true), vec3(0.0));
+        }
+        total += carried * light;
+        if (i >= 1 && bounces > 2) {
+            float keep = clamp(max(carried.r, max(carried.g, carried.b)), 0.25, 0.95);
+            if (random() > keep) {
+                break;
+            }
+            carried /= keep;
+        }
+        if (i + 1 < bounces) {
+            dir = cosine_direction(hit.normal, vec2(random(), random()));
+        }
+    }
+    return total;
+}
+
+// Follows light from surface to surface in linear HDR radiance until it reaches the sky, a lamp or the sun.
+vec3 full_path(vec3 origin, vec3 dir, float daylight, int bounces, out float t) {
+    vec3 total = vec3(0.0);
+    vec3 carried = vec3(1.0);
+    for (int i = 0; i < bounces; i++) {
+        Hit hit = trace(origin, dir, 192.0);
+        if (i == 0) {
+            t = hit.t;
+        }
+        if (hit.t < 0.0) {
+            total += carried * sky_box_linear(dir, false);
+            break;
+        }
+        vec3 albedo = to_linear(hit.albedo);
+        // Emissive blocks (lava, glowstone, lanterns, etc.) contribute direct bounce light.
+        // Scale down on the first hit when the lamp grid is active to avoid double-counting primary NEE.
+        if (hit.glow > 0.0) {
+            float emitWeight = (i == 0 && LampGrid.w > 0.5) ? 0.35 : 1.0;
+            total += carried * albedo * (hit.glow * PT_EMISSION * emitWeight);
+        }
+        carried *= bounce_albedo_linear(hit.albedo);
+        origin += dir * hit.t + hit.normal * 0.012;
+        vec3 direct = sun_at_linear(origin, hit.normal)
+            + max(lamp_light(origin, hit.normal, false, vec2(random(), random()), true), vec3(0.0));
+        total += carried * direct;
+        // Always complete at least two full bounces before applying Russian Roulette.
+        if (i >= 1) {
+            float keep = clamp(max(carried.r, max(carried.g, carried.b)), 0.25, 0.95);
+            if (random() > keep) {
+                break;
+            }
+            carried /= keep;
+        }
+        dir = cosine_direction(hit.normal, vec2(random(), random()));
+    }
+    return total;
+}
+
+// What a mirror shows. Has to look like the game's own lighting of the same blocks.
+vec4 mirror_surface(Hit hit, vec3 origin, vec3 dir, float daylight, bool waterSurface) {
+    if (hit.t < 0.0) {
+        vec3 sky;
+        if (RayMore.y > 0.0) {
+            sky = sky_box_linear(dir, !waterSurface);
+        } else {
+            vec3 s = sky_box_srgb(dir, !waterSurface);
+            sky = waterSurface ? s * max(daylight, 0.02) : min(s, vec3(2.0));
+        }
+        vec4 farHit = far_reflection(origin, dir, max(RayMore.w * 0.85, 48.0), RayMore.y > 0.0);
+        return vec4(mix(sky, farHit.rgb, farHit.a), 1.0);
+    }
+    vec3 at = origin + dir * hit.t + hit.normal * 0.012;
+    if (RayMore.y > 0.0) {
+        vec3 albedo = to_linear(hit.albedo);
+        vec3 light = sun_at_linear(at, hit.normal)
+            + max(lamp_light(at, hit.normal, false, vec2(0.5), true), vec3(0.0))
+            + sky_box_linear(hit.normal, false) * 0.55;
+        vec3 color = albedo * (light + hit.glow * PT_EMISSION);
+        color = mix(color, to_linear(haze_color(dir)), 1.0 - exp(-LightDirDensity.w * MaterialParams.w * hit.t * 0.7));
+        return vec4(color, 1.0);
+    }
+    vec3 a = abs(hit.normal);
+    float side = hit.normal.y > 0.5 ? 1.0 : a.z > 0.5 ? 0.8 : a.x > 0.5 ? 0.6 : 0.5;
+    vec3 light = min(sky_box_srgb(hit.normal, false), vec3(1.3)) * 0.65 * side * daylight + sun_at(at, hit.normal) * 0.6;
+    if (VolumeCamera.w > 0.0) {
+        light += bounce_light(at, hit.normal, daylight) * 0.5;
+    }
+    light += lamp_light(at, hit.normal, false, vec2(0.5), false);
+    vec3 color = hit.albedo * min(light + hit.glow * GLOW, vec3(1.6));
+    // The haze between the mirror and what it shows.
+    color = mix(color, haze_color(dir), 1.0 - exp(-LightDirDensity.w * MaterialParams.w * hit.t * 0.7));
+    return vec4(color, 1.0);
+}
+
+// Intersect a bounded subset of the actual animated sparks before the first opaque hit.
+vec4 mirror_color(vec3 origin, vec3 dir, float daylight, bool waterSurface) {
+    Hit hit = trace(origin, dir, 192.0);
+    vec4 reflected = mirror_surface(hit, origin, dir, daylight, waterSurface);
+    if (Particles.x < 3.5 || Particles.y < 0.5 || Particles.w < 1.0) return reflected;
+    for (int i = 0; i < int(Particles.z); i++) {
+        vec3 delta = TorchPos[i].xyz - origin;
+        float along = dot(delta, dir);
+        if (along < -2.0 || length(delta - along * dir) > 2.0 || length(TorchPos[i].xyz) > 20.0) continue;
+        for (int j = 0; j < min(int(Particles.w), 4); j++) {
+            vec4 spark = ember(i, j);
+            vec3 to = spark.xyz - origin;
+            float t = dot(to, dir);
+            if (t <= 0.0 || (hit.t > 0.0 && t >= hit.t)) continue;
+            float energy = spark.a * (1.0 - smoothstep(0.006, 0.033, length(to - dir * t)));
+            vec3 glow = TorchColor[i].rgb * 1.65;
+            reflected.rgb += energy * (RayMore.y > 0.0 ? to_linear(glow) : glow);
+        }
+    }
+    return reflected;
+}
+
+layout(set = 0, binding = 10, rgba16f) writeonly uniform image2D ShaftOut;
+layout(set = 0, binding = 11, rgba16f) writeonly uniform image2D TintOut;    // rgb: colour of the surfaces around
+
+// One work item per 4x4 traced pixels. A stratified view ray stops at the first
+// surface, and each sample tests terrain visibility all the way to the sun.
+void cast_shafts(ivec2 tile) {
+    ivec2 full = textureSize(DepthSampler, 0);
+    ivec2 pixel = full_pixel_of(tile * 4 + 2, full);
+    float depth = texelFetch(DepthSampler, pixel, 0).r;
+    vec3 at = pixel_position(pixel, max(depth, 1e-6));
+    float span = min(min(Shafts.z, RayMore.w), length(at));
+    float sum = 0.0;
+    float weight = 0.0;
+    if (LightDirDensity.w > 0.0 && span > 0.1) {
+        vec3 dir = normalize(at);
+        int steps = int(Shafts.x) * 4;
+        float jitter = fract(dot(vec2(tile), vec2(0.75487766, 0.56984029)));
+        for (int i = 0; i < steps; i++) {
+            float t = span * (float(i) + jitter) / float(steps);
+            float w = t / (t + 8.0) * exp(-LightDirDensity.w * t);
+            if (blocked(dir * t, LightDirDensity.xyz, 192.0) < 0.0) sum += w * far_sun(dir * t, RayMore.w);
+            weight += w;
+        }
+    }
+    imageStore(ShaftOut, tile, vec4(sum / max(weight, 1e-5), span, 0.0, 1.0));
+}
+
+void main() {
+    ivec2 traced = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(traced, imageSize(GuideOut)))) {
+        return;
+    }
+    ivec2 pixel = full_pixel_of(traced, textureSize(DepthSampler, 0));
+    if (Shafts.w > 0.5 && all(equal(traced & 3, ivec2(0)))) cast_shafts(traced / 4);
+    random_start(traced);
+    float depth = texelFetch(DepthSampler, pixel, 0).r;
+    vec4 mirror = vec4(0.0);
+
+    if (RayMore.x > 0.0 && Water.y > 0.0) {
+        float waterDepth = texelFetch(WaterDepthSampler, pixel, 0).r;
+        if (waterDepth > depth) {
+            vec3 position = pixel_position(pixel, waterDepth);
+            ivec2 last = textureSize(WaterDepthSampler, 0) - 1;
+            ivec2 right = min(pixel + ivec2(1, 0), last);
+            ivec2 up = min(pixel + ivec2(0, 1), last);
+            vec3 flatNormal = normalize(cross(pixel_position(right, max(texelFetch(WaterDepthSampler, right, 0).r, 1e-6)) - position,
+                pixel_position(up, max(texelFetch(WaterDepthSampler, up, 0).r, 1e-6)) - position));
+            flatNormal = dot(flatNormal, position) > 0.0 ? -flatNormal : flatNormal;
+            if (any(isnan(flatNormal)) || (abs(flatNormal.y) > 0.5 && abs(flatNormal.y) < 0.9)) {
+                flatNormal = vec3(0.0, Submerged.w > 0.0 ? -1.0 : 1.0, 0.0);
+            }
+            float distance = length(position);
+            vec3 dir = water_mirror(position / distance, water_normal(position, flatNormal, distance), flatNormal.y);
+            float daylight = float(int(texelFetch(WaterSampler, pixel, 0).a * 255.0 + 0.5) & 15) / 15.0;
+            // Far away a pixel covers many waves. A single ray through one of them would only add specks.
+            float detail = 1.0 - smoothstep(32.0, 72.0, distance);
+            if (detail > 0.0) {
+                mirror = mirror_color(position + flatNormal * 0.03, dir, daylight, true) * detail;
+            }
+        }
+    }
+
+    vec3 position = pixel_position(pixel, max(depth, 1e-6));
+    float distance = length(position);
+    if (depth <= 0.0 || distance > RayMore.w) {
+        imageStore(GuideOut, traced, vec4(0.0));
+        imageStore(LightOut, traced, vec4(0.0, 0.0, 0.0, 1.0));
+        imageStore(ShadowOut, traced, vec4(1.0, 0.0, 0.0, 0.0));
+        imageStore(MirrorOut, traced, mirror);
+        imageStore(TintOut, traced, vec4(0.0));
+        return;
+    }
+
+    Material material = material_unpack(texelFetch(SurfaceSampler, pixel, 0), texelFetch(AlbedoSampler, pixel, 0));
+    vec3 flatNormal;
+    bool thin;
+    float daylight = 1.0;
+    if (material.present) {
+        thin = material.slanted;
+        flatNormal = thin ? material.normal : nearest_axis(material.normal);
+        daylight = material.daylight;
+    } else {
+        float solid;
+        flatNormal = surface_normal(pixel, position, depth, solid);
+        thin = solid < 0.5;
+    }
+    // Plants are lit from all around, mostly from above.
+    vec3 normal = thin ? vec3(0.0, 1.0, 0.0) : flatNormal;
+    vec3 origin = position + flatNormal * (0.012 + distance * 0.0012) - position / distance * 0.005;
+    if (thin) {
+        origin = position + vec3(0.0, 0.06, 0.0) - position / distance * 0.06;
+    }
+
+    float sun = 1.0;
+    float blocker = 0.0;
+    // ShadowParams.w fades out underground, where the sun still has to be blocked. A surface with no daylight at all
+    // needs no ray for that; anything else asks the rays while there is sunlight to leak.
+    if (RayLevels.x > 0.0 && material.present && daylight < 0.5 / 15.0) {
+        sun = 0.0;
+    } else if (RayLevels.x > 0.0 && (ShadowParams.w > 0.0 || brightness(LightColorPhase.rgb) >= 0.002)) {
+        vec3 from = thin || !material.present ? position + LightDirDensity.xyz * 0.35 + vec3(0.0, 0.1, 0.0) : origin;
+        if (!thin && dot(flatNormal, LightDirDensity.xyz) <= 0.0) {
+            sun = 0.0;
+        } else {
+            int rays = RayLevels.x > 2.5 ? 2 : 1;
+            sun = 0.0;
+            for (int i = 0; i < rays; i++) {
+                float t = blocked(from, cone_direction(LightDirDensity.xyz, SUN_SIZE, even_noise(traced, i)), 256.0);
+                sun += t < 0.0 ? 1.0 / float(rays) : 0.0;
+                blocker = max(blocker, t);
+            }
+            sun *= far_sun_land(from, RayMore.w);   // composite.fsh adds the clouds
+        }
+    }
+
+    vec3 light = vec3(0.0);
+    float open = 1.0;
+    float radius = RayLevels.y > 2.5 ? 4.0 : 2.5;
+    bool pathTorch = Detail.w > 0.0 && RayMore.y <= 0.0;
+    int ptTorchRays = Detail.w > 2.5 ? 2 : 1;
+    int bounceRays = RayMore.y > 0.0 ? (max(RayMore.y, Detail.w) > 2.5 ? 2 : 1)
+        : (RayLevels.z > 0.0 || pathTorch) ? max(RayLevels.z > 2.5 ? 2 : 1, pathTorch ? ptTorchRays : 0) : 0;
+    int openRays = RayLevels.y > 0.0 ? max(RayLevels.y > 2.5 ? 2 : 1, bounceRays) : bounceRays;
+    float near = 0.0;
+    vec3 tint = vec3(0.0);
+    for (int i = 0; i < openRays; i++) {
+        vec2 u = even_noise(traced, 2 + i);
+        vec3 dir = thin ? any_direction(u) : cosine_direction(normal, u);
+        float t = -1.0;
+        if (i < bounceRays) {
+            vec3 found;
+            if (RayMore.y > 0.0) {
+                found = full_path(origin, dir, daylight, 2 + int(RayMore.y), t);
+            } else {
+                int bounces = pathTorch ? max(2, 1 + int(Detail.w)) : RayLevels.z < 1.5 ? 1 : 2;
+                found = rt_bounce(origin, dir, daylight, RayLevels.z > 0.0, pathTorch, bounces, t);
+                tint += first_tint / float(bounceRays);
+            }
+            // Soft firefly cap: high enough in path tracing to preserve indirect bounce energy.
+            float cap = (RayMore.y > 0.0 || pathTorch) ? 24.0 : 5.0;
+            light += found * min(1.0, cap / max(brightness(found), 1e-4)) / float(bounceRays);
+        } else {
+            t = blocked(origin, dir, radius);
+        }
+        near += t < 0.0 ? 1.0 : smoothstep(0.0, 1.0, min(t / radius, 1.0));
+    }
+    if (openRays > 0) {
+        open = near / float(openRays);
+    }
+    if (RayLevels.w > 0.0 || RayMore.y > 0.0) {
+        light += sample_lamps(origin, normal, thin, even_noise(traced, 8), RayMore.y > 0.0, true, position - flatNormal * 0.03);
+    }
+
+    if ((RayMore.x > 0.0 || RayMore.y > 0.0) && mirror.a == 0.0 && specular_weight(material) > 0.05) {
+        vec3 dir = reflect(position / distance, material.normal);
+        if (dot(dir, flatNormal) > 0.0) {
+            mirror = mirror_color(origin, dir, daylight, false);
+        }
+    }
+
+    // One invalid number would be spread over its neighbours by the smoothing, and stay.
+    if (any(isnan(light)) || any(isinf(light)) || isnan(open)) {
+        light = vec3(0.0);
+        open = 1.0;
+    }
+    if (any(isnan(mirror)) || any(isinf(mirror))) {
+        mirror = vec4(0.0);
+    }
+    imageStore(GuideOut, traced, vec4(normal, distance));
+    imageStore(LightOut, traced, vec4(light, open));
+    imageStore(ShadowOut, traced, vec4(sun, max(blocker, 0.0), distance, 0.0));
+    imageStore(MirrorOut, traced, mirror);
+    imageStore(TintOut, traced, vec4(tint, 0.0));
+}

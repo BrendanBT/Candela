@@ -1,0 +1,33 @@
+{
+  "vanilla": {
+    "renderDistance": 6, "entityDistanceScaling": 0.75, "mipmapLevels": 2, "textureFiltering": "none", "maxAnisotropyBit": 2,
+    "biomeBlendRadius": 1, "ao": true, "entityShadows": true, "improvedFog": true, "improvedTransparency": false,
+    "cutoutLeaves": false, "particles": "decreased", "renderClouds": "fast", "cloudRange": 64, "weatherRadius": 5
+  },
+  "presets": [
+    {
+      "id": "dim_spark", "needs": [],
+      "width": 1280, "height": 720, "fps": 30,
+      "features": "0000 000000 010 00001 000000 00",
+      "upscaling": "performance", "upscaler": "built_in", "frame_generation": "auto",
+      "distant_chunks": 0, "fine_distant": false, "bloom": 0, "volumetrics": 0, "particle_density": 0,
+      "pbr": false, "local_weather": false, "wind_sway": false, "shaft_range": 0, "trace_shafts": false
+    },
+    {
+      "id": "glowworm", "needs": [],
+      "width": 1280, "height": 720, "fps": 30,
+      "features": "0000 000000 110 00011 000000 00",
+      "upscaling": "quality", "upscaler": "built_in", "frame_generation": "auto",
+      "distant_chunks": 0, "fine_distant": false, "bloom": 0, "volumetrics": 0, "particle_density": 25,
+      "pbr": false, "local_weather": false, "wind_sway": false, "shaft_range": 0, "trace_shafts": false
+    },
+    {
+      "id": "kindling", "needs": [],
+      "width": 1440, "height": 900, "fps": 30,
+      "features": "0001 100100 110 00121 000000 00",
+      "upscaling": "balanced", "upscaler": "built_in", "frame_generation": "auto",
+      "distant_chunks": 32, "fine_distant": false, "bloom": 0, "volumetrics": 0, "particle_density": 50,
+      "pbr": false, "local_weather": false, "wind_sway": true, "shaft_range": 0, "trace_shafts": false
+    }
+  ]
+}

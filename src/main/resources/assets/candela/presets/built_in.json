@@ -1,0 +1,33 @@
+{
+  "vanilla": {
+    "renderDistance": 10, "entityDistanceScaling": 1.0, "mipmapLevels": 4, "textureFiltering": "rgss", "maxAnisotropyBit": 2,
+    "biomeBlendRadius": 2, "ao": true, "entityShadows": true, "improvedFog": true, "improvedTransparency": false,
+    "cutoutLeaves": true, "particles": "all", "renderClouds": "fancy", "cloudRange": 128, "weatherRadius": 10
+  },
+  "presets": [
+    {
+      "id": "night_light", "needs": [],
+      "width": 1920, "height": 1080, "fps": 60,
+      "features": "0001 100100 110 00111 000000 00",
+      "upscaling": "performance", "upscaler": "built_in", "frame_generation": "auto",
+      "distant_chunks": 32, "fine_distant": false, "bloom": 0, "volumetrics": 0, "particle_density": 50,
+      "pbr": false, "local_weather": false, "wind_sway": false, "shaft_range": 0, "trace_shafts": false
+    },
+    {
+      "id": "candle_nook", "needs": [],
+      "width": 1920, "height": 1080, "fps": 40,
+      "features": "1111 211110 110 10122 000000 10",
+      "upscaling": "balanced", "upscaler": "built_in", "frame_generation": "auto",
+      "distant_chunks": 64, "fine_distant": false, "bloom": 40, "volumetrics": 40, "particle_density": 50,
+      "pbr": false, "local_weather": false, "wind_sway": true, "shaft_range": 48, "trace_shafts": false
+    },
+    {
+      "id": "lantern_porch", "needs": [],
+      "width": 1920, "height": 1080, "fps": 40,
+      "features": "2222 221221 220 21132 000000 20",
+      "upscaling": "balanced", "upscaler": "built_in", "frame_generation": "auto",
+      "distant_chunks": 64, "fine_distant": false, "bloom": 60, "volumetrics": 70, "particle_density": 75,
+      "pbr": true, "local_weather": false, "wind_sway": true, "shaft_range": 48, "trace_shafts": false
+    }
+  ]
+}

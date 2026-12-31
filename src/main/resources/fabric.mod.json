@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "candela",
+  "version": "${version}",
+  "name": "Candela",
+  "description": "Scalable lighting engine: raster, RTGI and path tracing on Minecraft's own Vulkan device.",
+  "environment": "*",
+  "entrypoints": { "main": ["dev.candela.weather.server.CandelaServer"], "client": ["dev.candela.Candela", "dev.candela.weather.forecast.ForecastReceiver"], "modmenu": ["dev.candela.ModMenuEntry"] },
+  "mixins": ["candela.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.4.1",
+    "java": ">=25"
+  }
+}

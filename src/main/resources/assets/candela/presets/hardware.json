@@ -1,0 +1,64 @@
+{
+  "_readme": "Which preset to suggest for which hardware. Names are lower case without maker, (R), (TM), brackets, memory size, 'graphics', 'series', 'GPU' and 'Laptop'. 'cards' and 'mac' need no laptop entries. 'cards' must equal the whole name; 'integrated' and 'mac' match whole words inside it, first rule wins. 'handheld' matches anywhere in the raw name. A preset that needs ray tracing may only appear in 'cards'.",
+
+  "handheld": { "preset": "campfire_trail", "match": ["vangogh", "van gogh", "custom gpu 0405", "custom gpu 0932"] },
+
+  "mac": [
+    { "preset": "silver_moon", "match": ["m1 pro"] },
+    { "preset": "full_moon", "match": ["pro", "max", "ultra"] },
+    { "preset": "crescent_moon", "match": ["m1", "m2"] },
+    { "preset": "silver_moon", "match": ["apple"] }
+  ],
+
+  "integrated": [
+    { "preset": "daybreak", "match": ["8060s", "8050s"] },
+    { "preset": "lantern_porch", "match": ["890m", "880m", "140v", "b390"] },
+    { "preset": "candle_nook", "match": ["780m", "860m", "130v", "140t"] },
+    { "preset": "night_light", "match": ["680m", "760m", "660m", "iris"] },
+    { "preset": "kindling", "match": ["uhd 770", "vega 7", "vega 8", "vega 9", "vega 10", "vega 11"] },
+    { "preset": "glowworm", "match": ["uhd 630", "uhd 730", "uhd 750", "vega 3", "vega 6"] },
+    { "preset": "dim_spark", "match": ["uhd 600", "uhd 605", "uhd 610", "uhd 617", "uhd 620", "hd"] },
+    { "preset": "glowworm", "match": ["uhd"] }
+  ],
+
+  "cards": {
+    "dim_spark": ["gt 710", "gt 730"],
+    "kindling": ["gt 1030", "mx150", "mx250", "mx330", "mx350"],
+    "flint_strike": ["gtx 750 ti", "gtx 950", "gtx 960", "gtx 1050", "gtx 1050 ti", "mx450", "rx 460", "rx 550", "rx 560", "arc a310"],
+    "torchlit": ["gtx 970", "gtx 1650", "rx 470", "rx 570", "rx 6400", "rx 6500 xt", "arc a380"],
+    "hearthside": ["gtx 980", "gtx 980 ti", "gtx 1060", "gtx 1650 super", "gtx 1660", "rx 480", "rx 580", "rx 590", "rx 5500 xt"],
+    "copper_lamp": ["gtx 1660 super", "gtx 1660 ti", "rtx 2050", "rtx 2060", "rtx 3050"],
+    "daybreak": ["gtx 1070", "gtx 1070 ti", "gtx 1080", "gtx 1080 ti", "rtx 2060 super", "rtx 2070", "rtx 3060", "rx 5600 xt", "rx 5700", "rx 5700 xt",
+      "rx vega 56", "rx vega 64", "rx 6600", "rx 6600 xt", "rx 6650 xt", "arc a580"],
+    "golden_hour": ["rtx 2070 super", "rtx 2080", "rtx 4050", "rtx 4060", "rtx 5050", "rtx 5060", "rx 7600", "rx 7600 xt", "arc a750", "arc a770", "arc b570"],
+    "morning_sun": ["rtx 3060 ti", "rtx 4060 ti", "rtx 5060 ti", "rx 9060", "rx 9060 xt", "arc b580"],
+    "high_noon": ["rtx 2080 super", "rtx 2080 ti", "rtx 3070", "rtx 3070 ti", "rtx 4070", "rx 6700", "rx 6700 xt", "rx 6750 xt", "rx 7700 xt"],
+    "beacon": ["rtx 3080", "rtx 3080 ti", "rtx 3090", "rtx 3090 ti", "rtx 4070 super", "rtx 5070", "rx 6800", "rx 6800 xt", "rx 6900 xt", "rx 6950 xt",
+      "rx 7800 xt", "rx 7900 gre", "rx 7900 xt", "rx 9070"],
+    "beacon_halo": ["rtx 4070 ti", "rtx 4070 ti super", "rtx 4080", "rtx 5070 ti", "rx 9070 xt"],
+    "sunburst": ["rtx 4080 super", "rtx 5080", "rx 7900 xtx"],
+    "blazing_sun": ["rtx 4090", "rtx 5090", "rtx 5090 d"]
+  },
+
+  "unknown_card_by_memory": [
+    { "under_gib": 3, "preset": "flint_strike" },
+    { "under_gib": 6, "preset": "torchlit" },
+    { "under_gib": 10, "preset": "daybreak" },
+    { "under_gib": 100000, "preset": "high_noon" }
+  ],
+  "small_memory": { "under_gib": 4, "preset": "hearthside" },
+  "unknown": "kindling",
+  "cpu": "dim_spark",
+
+  "smaller": {
+    "glowworm": "dim_spark", "kindling": "glowworm",
+    "campfire_trail": "pocket_lantern", "firefly_jar": "campfire_trail",
+    "night_light": "kindling", "candle_nook": "night_light", "lantern_porch": "candle_nook",
+    "silver_moon": "crescent_moon", "full_moon": "silver_moon",
+    "flint_strike": "kindling", "torchlit": "flint_strike", "hearthside": "torchlit",
+    "copper_lamp": "hearthside", "daybreak": "copper_lamp", "golden_hour": "daybreak", "redstone_glimmer": "daybreak",
+    "morning_sun": "golden_hour", "high_noon": "golden_hour", "amber_dusk": "high_noon",
+    "beacon_rush": "morning_sun", "beacon": "high_noon", "beacon_halo": "beacon", "dragons_breath": "beacon",
+    "sunburst": "beacon", "blazing_sun": "sunburst", "solar_crown": "blazing_sun", "zenith": "solar_crown"
+  }
+}

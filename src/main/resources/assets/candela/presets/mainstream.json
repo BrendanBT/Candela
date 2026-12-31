@@ -1,0 +1,41 @@
+{
+  "vanilla": {
+    "renderDistance": 12, "entityDistanceScaling": 1.0, "mipmapLevels": 4, "textureFiltering": "rgss", "maxAnisotropyBit": 2,
+    "biomeBlendRadius": 2, "ao": true, "entityShadows": true, "improvedFog": true, "improvedTransparency": false,
+    "cutoutLeaves": true, "particles": "all", "renderClouds": "fancy", "cloudRange": 128, "weatherRadius": 10
+  },
+  "presets": [
+    {
+      "id": "copper_lamp", "needs": [],
+      "width": 1920, "height": 1080, "fps": 90,
+      "features": "2222 221221 220 21122 000000 20",
+      "upscaling": "balanced", "upscaler": "built_in", "frame_generation": "auto",
+      "distant_chunks": 64, "fine_distant": false, "bloom": 50, "volumetrics": 60, "particle_density": 50,
+      "pbr": false, "local_weather": false, "wind_sway": true, "shaft_range": 48, "trace_shafts": false
+    },
+    {
+      "id": "daybreak", "needs": [],
+      "width": 1920, "height": 1080, "fps": 60,
+      "features": "3333 333333 333 32233 000000 30",
+      "upscaling": "quality", "upscaler": "auto", "frame_generation": "auto",
+      "distant_chunks": 128, "fine_distant": true, "bloom": 60, "volumetrics": 100, "particle_density": 100,
+      "pbr": true, "local_weather": true, "wind_sway": true, "shaft_range": 64, "trace_shafts": false
+    },
+    {
+      "id": "golden_hour", "needs": [],
+      "width": 1920, "height": 1080, "fps": 60,
+      "features": "4333 433333 343 33233 000000 30",
+      "upscaling": "native", "upscaler": "auto", "frame_generation": "auto",
+      "distant_chunks": 128, "fine_distant": true, "bloom": 60, "volumetrics": 100, "particle_density": 100,
+      "pbr": true, "local_weather": true, "wind_sway": true, "shaft_range": 64, "trace_shafts": false
+    },
+    {
+      "id": "redstone_glimmer", "needs": ["ray_query"],
+      "width": 1920, "height": 1080, "fps": 60,
+      "features": "2222 333333 332 32232 220000 30",
+      "upscaling": "balanced", "upscaler": "auto", "frame_generation": "auto",
+      "distant_chunks": 64, "fine_distant": true, "bloom": 60, "volumetrics": 70, "particle_density": 75,
+      "pbr": true, "local_weather": true, "wind_sway": true, "shaft_range": 48, "trace_shafts": false
+    }
+  ]
+}

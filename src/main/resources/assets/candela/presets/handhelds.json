@@ -1,0 +1,33 @@
+{
+  "vanilla": {
+    "renderDistance": 8, "entityDistanceScaling": 0.75, "mipmapLevels": 4, "textureFiltering": "none", "maxAnisotropyBit": 2,
+    "biomeBlendRadius": 1, "ao": true, "entityShadows": true, "improvedFog": true, "improvedTransparency": false,
+    "cutoutLeaves": true, "particles": "all", "renderClouds": "fancy", "cloudRange": 64, "weatherRadius": 5
+  },
+  "presets": [
+    {
+      "id": "pocket_lantern", "needs": [],
+      "width": 1280, "height": 800, "fps": 40,
+      "features": "0001 100100 110 00121 000000 00",
+      "upscaling": "quality", "upscaler": "built_in", "frame_generation": "auto",
+      "distant_chunks": 32, "fine_distant": false, "bloom": 0, "volumetrics": 0, "particle_density": 50,
+      "pbr": false, "local_weather": false, "wind_sway": true, "shaft_range": 0, "trace_shafts": false
+    },
+    {
+      "id": "campfire_trail", "needs": [],
+      "width": 1280, "height": 800, "fps": 30,
+      "features": "1111 211110 110 10132 000000 10",
+      "upscaling": "quality", "upscaler": "built_in", "frame_generation": "auto",
+      "distant_chunks": 64, "fine_distant": false, "bloom": 40, "volumetrics": 40, "particle_density": 50,
+      "pbr": false, "local_weather": false, "wind_sway": true, "shaft_range": 48, "trace_shafts": false
+    },
+    {
+      "id": "firefly_jar", "needs": [],
+      "width": 1920, "height": 1080, "fps": 40,
+      "features": "1111 211110 110 10122 000000 10",
+      "upscaling": "quality", "upscaler": "built_in", "frame_generation": "auto",
+      "distant_chunks": 64, "fine_distant": false, "bloom": 40, "volumetrics": 40, "particle_density": 50,
+      "pbr": true, "local_weather": false, "wind_sway": true, "shaft_range": 48, "trace_shafts": false
+    }
+  ]
+}

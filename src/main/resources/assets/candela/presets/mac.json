@@ -1,0 +1,33 @@
+{
+  "vanilla": {
+    "renderDistance": 10, "entityDistanceScaling": 1.0, "mipmapLevels": 4, "textureFiltering": "rgss", "maxAnisotropyBit": 2,
+    "biomeBlendRadius": 2, "ao": true, "entityShadows": true, "improvedFog": true, "improvedTransparency": false,
+    "cutoutLeaves": true, "particles": "all", "renderClouds": "fancy", "cloudRange": 128, "weatherRadius": 10
+  },
+  "presets": [
+    {
+      "id": "crescent_moon", "needs": [],
+      "width": 1440, "height": 900, "fps": 40,
+      "features": "1111 211110 110 10122 000000 10",
+      "upscaling": "quality", "upscaler": "built_in", "frame_generation": "auto",
+      "distant_chunks": 64, "fine_distant": false, "bloom": 40, "volumetrics": 40, "particle_density": 50,
+      "pbr": false, "local_weather": false, "wind_sway": true, "shaft_range": 48, "trace_shafts": false
+    },
+    {
+      "id": "silver_moon", "needs": [],
+      "width": 2560, "height": 1600, "fps": 40,
+      "features": "2222 221221 210 21132 000000 20",
+      "upscaling": "performance", "upscaler": "built_in", "frame_generation": "auto",
+      "distant_chunks": 64, "fine_distant": false, "bloom": 60, "volumetrics": 70, "particle_density": 75,
+      "pbr": true, "local_weather": false, "wind_sway": true, "shaft_range": 48, "trace_shafts": false
+    },
+    {
+      "id": "full_moon", "needs": [],
+      "width": 2560, "height": 1600, "fps": 60,
+      "features": "3333 333333 332 32233 000000 30",
+      "upscaling": "quality", "upscaler": "built_in", "frame_generation": "auto",
+      "distant_chunks": 128, "fine_distant": true, "bloom": 60, "volumetrics": 100, "particle_density": 100,
+      "pbr": true, "local_weather": true, "wind_sway": true, "shaft_range": 64, "trace_shafts": false
+    }
+  ]
+}

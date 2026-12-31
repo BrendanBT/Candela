@@ -1,0 +1,101 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version '1.20.2'
+}
+
+version = "${mod_version}+${minecraft_version}"
+group = 'dev.candela'
+base { archivesName = 'candela' }
+
+repositories {
+    exclusiveContent {
+        forRepository { maven { url = 'https://api.modrinth.com/maven' } }
+        filter { includeGroup 'maven.modrinth' }
+    }
+}
+
+sourceSets {
+    // The few lines of Mod Menu's interface we implement. Never shipped.
+    modmenuApi { compileClasspath = configurations.compileClasspath }
+    main { compileClasspath += modmenuApi.output }
+}
+
+dependencies {
+    // 26.x ships unobfuscated: no mappings, no remapping.
+    minecraft "com.mojang:minecraft:${minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${loader_version}"
+    // Candela needs no other mod: the Fabric API modules it uses travel inside its jar (Apache 2.0, notice in
+    // META-INF/licenses). Main code compiles against these alone; a full Fabric API install still takes precedence.
+    ['fabric-api-base', 'fabric-command-api-v2', 'fabric-key-mapping-api-v1', 'fabric-lifecycle-events-v1', 'fabric-networking-api-v1',
+        'fabric-registry-sync-v0', 'fabric-rendering-v1', 'fabric-resource-loader-v1', 'fabric-screen-api-v1'].each {
+        implementation fabricApi.module(it, fabric_version)
+        include fabricApi.module(it, fabric_version)
+    }
+
+    // -Pperf: run next to the performance mods the modpack will ship with.
+    if (project.hasProperty('perf')) {
+        runtimeOnly 'maven.modrinth:sodium:mc26.4-0.9.4-fabric'
+        runtimeOnly 'maven.modrinth:lithium:mc26.4-0.27.1-fabric'
+        runtimeOnly 'maven.modrinth:ferrite-core:9.0.0-fabric'
+        runtimeOnly 'maven.modrinth:immediatelyfast:1.18.1+26.4.1-fabric'
+    }
+}
+
+loom.runs.configureEach {
+    // -PextraMods=<folder>: also load the jars in that folder, for example Mod Menu.
+    if (project.hasProperty('extraMods')) {
+        vmArg "-Dfabric.addMods=${project.property('extraMods')}"
+    }
+}
+
+// -PcandelaBuildDir=<folder>: build somewhere else than ./build.
+if (findProperty('candelaBuildDir')) {
+    layout.buildDirectory = new File(findProperty('candelaBuildDir'))
+}
+
+processResources {
+    def v = version
+    inputs.property 'version', v
+    filesMatching('fabric.mod.json') { expand 'version': v }
+    // DLSS, FSR and XeSS as their makers signed them, and native/ built with CMake. Too big for git, so the README says where they come from.
+    // Without them the mod still builds and only has its own upscaler.
+    def vendor = new File(findProperty('candelaVendorDir') ?: "${System.getProperty('user.home')}/.candela-vendor")
+    from(new File(vendor, 'natives')) {
+        include 'nvngx_dlss.dll', 'nvngx_dlssd.dll', 'nvngx_dlssg.dll', 'amd_fidelityfx_loader_vk.dll', 'amd_fidelityfx_upscaler_vk.dll', 'amd_fidelityfx_framegeneration_vk.dll', 'libxess.dll'
+        into 'natives/windows-x64'
+    }
+    from(new File(vendor, 'bridge/Release')) { include '*.dll'; into 'natives/windows-x64' }
+    from(new File(vendor, 'dlss/LICENSE.txt')) { rename { 'NVIDIA-DLSS.txt' }; into 'META-INF/licenses' }
+    from(new File(vendor, 'fsr/docs/license.md')) { rename { 'AMD-FidelityFX.md' }; into 'META-INF/licenses' }
+    from(new File(vendor, 'xess/sdk/LICENSE.txt')) { rename { 'Intel-XeSS.txt' }; into 'META-INF/licenses' }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 25
+}
+
+def modrinthMods = tasks.register('modrinthMods', Sync) {
+    from tasks.named('jar')
+    into layout.buildDirectory.dir('modrinth/mods')
+}
+
+def packIndex = layout.buildDirectory.file('generated/modrinth/modrinth.index.json')
+def writePackIndex = tasks.register('writePackIndex') {
+    def json = groovy.json.JsonOutput.toJson([
+        formatVersion: 1, game: 'minecraft', name: 'Candela', versionId: project.version.toString(),
+        files: [], dependencies: [minecraft: minecraft_version, 'fabric-loader': loader_version]
+    ])
+    inputs.property('index', json)
+    outputs.file(packIndex)
+    doLast { packIndex.get().asFile.setText(json, 'UTF-8') }
+}
+
+tasks.register('modrinthPack', Zip) {
+    group = 'build'
+    description = 'Prepare the loose mod and a self-contained local Modrinth pack.'
+    archiveExtension = 'mrpack'
+    destinationDirectory = layout.buildDirectory.dir('modrinth')
+    entryCompression = ZipEntryCompression.STORED
+    from writePackIndex
+    from(modrinthMods) { into 'overrides/mods' }
+}

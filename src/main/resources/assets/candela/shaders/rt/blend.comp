@@ -1,0 +1,125 @@
+#version 460
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#include <candela:lighting.glsl>
+#include <candela:ray_frame.glsl>
+
+uniform sampler2D DepthSampler;
+
+layout(set = 0, binding = 2, rgba16f) readonly uniform image2D Light;
+layout(set = 0, binding = 3, rgba16f) readonly uniform image2D Shadow;
+layout(set = 0, binding = 4, rgba16f) readonly uniform image2D Guide;
+layout(set = 0, binding = 5, rgba16f) readonly uniform image2D LastLight;
+layout(set = 0, binding = 6, rgba16f) readonly uniform image2D LastShadow;
+layout(set = 0, binding = 7, rgba16f) readonly uniform image2D LastGuide;
+layout(set = 0, binding = 8, rgba16f) writeonly uniform image2D LightOut;
+layout(set = 0, binding = 9, rgba16f) writeonly uniform image2D ShadowOut;      // w: frames blended so far
+layout(set = 0, binding = 10, rgba16f) readonly uniform image2D Tint;
+layout(set = 0, binding = 11, rgba16f) readonly uniform image2D LastTint;
+layout(set = 0, binding = 12, rgba16f) writeonly uniform image2D TintOut;
+
+const float LONGEST = 48.0;
+const float LONGEST_SHADOW = 14.0;
+
+// Adds this frame's few rays to what earlier frames found at the same spot in the world.
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(Light);
+    if (any(greaterThanEqual(pixel, size))) {
+        return;
+    }
+    vec4 light = imageLoad(Light, pixel);
+    vec4 shadow = imageLoad(Shadow, pixel);
+    vec4 guide = imageLoad(Guide, pixel);
+    bool tinting = RayLevels.z > 0.0 && RayMore.y <= 0.0;    // only ray traced bounce light has a tint
+    vec4 tint = tinting ? imageLoad(Tint, pixel) : vec4(0.0);
+    if (guide.w <= 0.0) {
+        if (tinting) imageStore(TintOut, pixel, tint);
+        imageStore(LightOut, pixel, light);
+        imageStore(ShadowOut, pixel, vec4(shadow.xyz, 0.0));
+        return;
+    }
+    ivec2 full = textureSize(DepthSampler, 0);
+    ivec2 from = full_pixel_of(pixel, full);
+    vec3 position = normalize(position_at((vec2(from) + 0.5) / vec2(full), 0.5)) * guide.w;
+
+    float frames = 0.0;
+    vec4 oldLight = vec4(0.0);
+    vec4 oldShadow = vec4(0.0);
+    vec4 oldTint = vec4(0.0);
+    vec3 before = position + CameraStep.xyz;
+    vec4 clip = LastWorldToClip * vec4(before, 1.0);
+    if (History.x > 0.0 && clip.w > 0.0 && !(Display.w > 0.5 && guide.w < 20.0)) {
+        float scale = RayMore.z;
+        vec2 at = ((clip.xy / clip.w * 0.5 + 0.5) * vec2(full) - 0.5 - floor(scale * 0.5)) / scale;
+        ivec2 base = ivec2(floor(at));
+        vec2 f = at - vec2(base);
+        float expected = length(before);
+        float weights = 0.0;
+        for (int i = 0; i < 4; i++) {
+            ivec2 corner = ivec2(i & 1, i >> 1);
+            ivec2 p = base + corner;
+            if (any(lessThan(p, ivec2(0))) || any(greaterThanEqual(p, size))) {
+                continue;
+            }
+            vec4 g = imageLoad(LastGuide, p);
+            if (g.w <= 0.0 || abs(g.w - expected) > 0.09 + expected * 0.045 || dot(g.xyz, guide.xyz) < 0.78) {
+                continue;
+            }
+            vec2 w = mix(1.0 - f, f, vec2(corner));
+            float weight = w.x * w.y + 1e-4;
+            oldLight += imageLoad(LastLight, p) * weight;
+            oldShadow += imageLoad(LastShadow, p) * weight;
+            if (tinting) oldTint += imageLoad(LastTint, p) * weight;
+            weights += weight;
+        }
+        if (weights > 0.01) {
+            oldLight /= weights;
+            oldShadow /= weights;
+            oldTint /= weights;
+            frames = oldShadow.w;
+        }
+    }
+
+    // Shadows and lighting move with the sun and with blocks being placed: keep history within the local neighbourhood.
+    float mean = 0.0;
+    float square = 0.0;
+    vec3 lightMean = vec3(0.0);
+    vec3 lightSquare = vec3(0.0);
+    float count = 0.0;
+    for (int y = -2; y <= 2; y++) {
+        for (int x = -2; x <= 2; x++) {
+            ivec2 p = clamp(pixel + ivec2(x, y), ivec2(0), size - 1);
+            vec4 g = imageLoad(Guide, p);
+            if (abs(g.w - guide.w) > 0.1 + guide.w * 0.05 || dot(g.xyz, guide.xyz) < 0.8) {
+                continue;
+            }
+            float s = imageLoad(Shadow, p).x;
+            mean += s;
+            square += s * s;
+            vec3 l = imageLoad(Light, p).rgb;
+            lightMean += l;
+            lightSquare += l * l;
+            count += 1.0;
+        }
+    }
+    float invCount = 1.0 / max(count, 1.0);
+    mean *= invCount;
+    float spread = sqrt(max(square * invCount - mean * mean, 0.0)) * 1.5 + 0.02;
+    lightMean *= invCount;
+    vec3 lightSpread = sqrt(max(lightSquare * invCount - lightMean * lightMean, vec3(0.0))) * 3.5 + max(lightMean * 0.5, vec3(0.35));
+
+    vec3 oldRgb = oldLight.rgb;
+    vec3 clampedRgb = clamp(oldRgb, max(lightMean - lightSpread, vec3(0.0)), lightMean + lightSpread);
+    float maxFrames = History.z > 0.0 ? History.z : LONGEST;
+    // A lamp attached to the player moves relative to reprojected geometry.
+    if (HeldLight.w > 0.0 && length(position - Hand.xyz) < HeldLight.w)
+        maxFrames = mix(maxFrames, 4.0, smoothstep(0.005, 0.08, length(CameraStep.xyz)));
+    frames = min(frames + 1.0, maxFrames);
+    float oldSun = clamp(oldShadow.x, mean - spread, mean + spread);
+    imageStore(LightOut, pixel, vec4(mix(clampedRgb, light.rgb, 1.0 / frames), mix(oldLight.a, light.a, 1.0 / frames)));
+    if (tinting) imageStore(TintOut, pixel, mix(oldTint, tint, 1.0 / frames));
+    float keep = 1.0 / min(frames, LONGEST_SHADOW);
+    imageStore(ShadowOut, pixel, vec4(mix(oldSun, shadow.x, keep), mix(oldShadow.y, shadow.y, keep), shadow.z, frames));
+}
