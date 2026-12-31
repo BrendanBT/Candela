@@ -99,3 +99,14 @@ tasks.register('modrinthPack', Zip) {
     from writePackIndex
     from(modrinthMods) { into 'overrides/mods' }
 }
+
+// ./gradlew build also fills ./builds with what an end user needs and nothing else: the mod's jar, ready for the
+// game's mods folder, and the pack for the Modrinth App.
+def builds = tasks.register('builds', Sync) {
+    group = 'build'
+    description = 'Copies the finished mod jar and the Modrinth pack into ./builds.'
+    from tasks.named('jar')
+    from tasks.named('modrinthPack')
+    into layout.projectDirectory.dir('builds')
+}
+tasks.named('build') { finalizedBy builds }
